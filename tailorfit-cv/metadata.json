@@ -1,0 +1,6 @@
+{
+  "name": "TailorFit CV",
+  "description": "Customize your resume for a job description without making anything up, and write a plain, human cover letter.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

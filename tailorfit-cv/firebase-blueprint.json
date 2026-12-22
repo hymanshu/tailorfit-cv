@@ -1,0 +1,215 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "User Account",
+      "description": "Private user account preferences and token usage tracking.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the account owner."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254,
+          "description": "Account email address (owner-read only)."
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Display name from Google sign-in."
+        },
+        "tokenQuota": {
+          "type": "integer",
+          "description": "User-configured token budget for the current tracking period."
+        },
+        "tokensUsed": {
+          "type": "integer",
+          "description": "Total tokens consumed across tailoring, extraction, audit, and cover letters."
+        },
+        "tokensSaved": {
+          "type": "integer",
+          "description": "Approximate tokens saved by deterministic prompt compression."
+        },
+        "compressionMode": {
+          "type": "string",
+          "enum": ["off", "safe", "aggressive"],
+          "description": "Deterministic token reduction level applied to model-facing inputs."
+        },
+        "sectionOrder": {
+          "type": "string",
+          "enum": ["skills-first", "summary-first"],
+          "description": "Default resume top-section ordering."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the account record was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last account update."
+        }
+      },
+      "required": [
+        "ownerId",
+        "email",
+        "displayName",
+        "tokenQuota",
+        "tokensUsed",
+        "tokensSaved",
+        "compressionMode",
+        "sectionOrder",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserDocument": {
+      "title": "User Document",
+      "description": "Saved master resume or supporting document belonging to a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "docType": {
+          "type": "string",
+          "enum": ["master-resume", "supporting"],
+          "description": "Whether this document is the master resume or a supporting document."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Human-readable document title."
+        },
+        "contentText": {
+          "type": "string",
+          "maxLength": 200000,
+          "description": "Plain-text representation used for JD mapping, tailoring, and audit."
+        },
+        "contentHtml": {
+          "type": "string",
+          "maxLength": 300000,
+          "description": "Sanitized HTML used for live rich-text editing."
+        },
+        "sourceFilename": {
+          "type": "string",
+          "maxLength": 180,
+          "description": "Original filename if uploaded."
+        },
+        "wordCount": {
+          "type": "integer",
+          "description": "Approximate word count of contentText."
+        },
+        "includeInTailor": {
+          "type": "boolean",
+          "description": "Whether this document is included when tailoring a resume to a JD."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "docType",
+        "title",
+        "contentText",
+        "contentHtml",
+        "sourceFilename",
+        "wordCount",
+        "includeInTailor",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavedDraft": {
+      "title": "Saved Tailored Draft",
+      "description": "Tailored resume draft, requirement mappings, audit report, and optional cover letter.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "detectedJobTitle": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Target role title."
+        },
+        "detectedCompany": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Target company name."
+        },
+        "wordingMatchBefore": {
+          "type": "integer",
+          "description": "Original resume JD wording match percentage (0-100)."
+        },
+        "wordingMatchAfter": {
+          "type": "integer",
+          "description": "Tailored resume JD wording match percentage (0-100)."
+        },
+        "tokensConsumed": {
+          "type": "integer",
+          "description": "Total tokens consumed while generating this draft."
+        },
+        "draftData": {
+          "type": "object",
+          "description": "Structured native map containing the full TailoredDraft object."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "detectedJobTitle",
+        "detectedCompany",
+        "wordingMatchBefore",
+        "wordingMatchAfter",
+        "tokensConsumed",
+        "draftData",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "UserAccount" },
+      "description": "Owner-only account profile, token quota budget, and usage counters."
+    },
+    "/users/{userId}/documents/{docId}": {
+      "schema": { "$ref": "UserDocument" },
+      "description": "Owner-only master resume and supporting documents."
+    },
+    "/users/{userId}/drafts/{draftId}": {
+      "schema": { "$ref": "SavedDraft" },
+      "description": "Owner-only saved tailored drafts with metrics, audit, and cover letters."
+    }
+  }
+}

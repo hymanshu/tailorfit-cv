@@ -1,0 +1,293 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: default-deny everything unless explicitly allowed below
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function hasUserAccount(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function isValidUserAccount(data, userId) {
+      return data is map
+        && data.keys().hasAll([
+          'ownerId',
+          'email',
+          'displayName',
+          'tokenQuota',
+          'tokensUsed',
+          'tokensSaved',
+          'compressionMode',
+          'sectionOrder',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'email',
+          'displayName',
+          'tokenQuota',
+          'tokensUsed',
+          'tokensSaved',
+          'compressionMode',
+          'sectionOrder',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.email is string
+        && data.email.size() <= 254
+        && data.displayName is string
+        && data.displayName.size() <= 120
+        && data.tokenQuota is int
+        && data.tokenQuota >= 1000
+        && data.tokenQuota <= 50000000
+        && data.tokensUsed is int
+        && data.tokensUsed >= 0
+        && data.tokensUsed <= 100000000
+        && data.tokensSaved is int
+        && data.tokensSaved >= 0
+        && data.tokensSaved <= 100000000
+        && data.compressionMode is string
+        && data.compressionMode in ['off', 'safe', 'aggressive']
+        && data.sectionOrder is string
+        && data.sectionOrder in ['skills-first', 'summary-first']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserDocument(data, userId) {
+      return data is map
+        && data.keys().hasAll([
+          'ownerId',
+          'docType',
+          'title',
+          'contentText',
+          'contentHtml',
+          'sourceFilename',
+          'wordCount',
+          'includeInTailor',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'docType',
+          'title',
+          'contentText',
+          'contentHtml',
+          'sourceFilename',
+          'wordCount',
+          'includeInTailor',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.docType is string
+        && data.docType in ['master-resume', 'supporting']
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 160
+        && data.contentText is string
+        && data.contentText.size() <= 200000
+        && data.contentHtml is string
+        && data.contentHtml.size() <= 300000
+        && data.sourceFilename is string
+        && data.sourceFilename.size() <= 180
+        && data.wordCount is int
+        && data.wordCount >= 0
+        && data.wordCount <= 100000
+        && data.includeInTailor is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSavedDraft(data, userId) {
+      return data is map
+        && data.keys().hasAll([
+          'ownerId',
+          'detectedJobTitle',
+          'detectedCompany',
+          'wordingMatchBefore',
+          'wordingMatchAfter',
+          'tokensConsumed',
+          'draftData',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'detectedJobTitle',
+          'detectedCompany',
+          'wordingMatchBefore',
+          'wordingMatchAfter',
+          'tokensConsumed',
+          'draftData',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.detectedJobTitle is string
+        && data.detectedJobTitle.size() <= 200
+        && data.detectedCompany is string
+        && data.detectedCompany.size() <= 200
+        && data.wordingMatchBefore is int
+        && data.wordingMatchBefore >= 0
+        && data.wordingMatchBefore <= 100
+        && data.wordingMatchAfter is int
+        && data.wordingMatchAfter >= 0
+        && data.wordingMatchAfter <= 100
+        && data.tokensConsumed is int
+        && data.tokensConsumed >= 0
+        && data.tokensConsumed <= 10000000
+        && data.draftData is map
+        && data.draftData.keys().size() <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Owner-only user account profile & token usage tracking (PII isolated to owner)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: record token usage
+          incoming().diff(existing()).affectedKeys().hasOnly(['tokensUsed', 'tokensSaved', 'updatedAt'])
+          // Action: update quota/preferences
+          || incoming().diff(existing()).affectedKeys().hasOnly(['tokenQuota', 'compressionMode', 'sectionOrder', 'updatedAt'])
+          // Action: reset period counters
+          || incoming().diff(existing()).affectedKeys().hasOnly(['tokensUsed', 'tokensSaved', 'tokenQuota', 'updatedAt'])
+          // Action: refresh profile info from Google account
+          || incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'updatedAt'])
+        );
+
+      allow delete: if isVerified() && isValidId(userId) && isOwner(userId);
+
+      // Saved master resume and supporting documents
+      match /documents/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(docId)
+          && isOwner(userId)
+          && isValidUserDocument(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasUserAccount(userId);
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(docId)
+          && isOwner(userId)
+          && isValidUserDocument(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: edit document content & title
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title',
+              'contentText',
+              'contentHtml',
+              'sourceFilename',
+              'wordCount',
+              'includeInTailor',
+              'updatedAt'
+            ])
+            // Action: toggle inclusion in tailoring
+            || incoming().diff(existing()).affectedKeys().hasOnly(['includeInTailor', 'updatedAt'])
+          );
+
+        allow delete: if isVerified() && isValidId(userId) && isValidId(docId) && isOwner(userId);
+      }
+
+      // Saved tailored resume drafts
+      match /drafts/{draftId} {
+        allow get: if isValidId(userId) && isValidId(draftId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(draftId)
+          && isOwner(userId)
+          && isValidSavedDraft(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasUserAccount(userId);
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(draftId)
+          && isOwner(userId)
+          && isValidSavedDraft(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'detectedJobTitle',
+            'detectedCompany',
+            'wordingMatchBefore',
+            'wordingMatchAfter',
+            'tokensConsumed',
+            'draftData',
+            'updatedAt'
+          ]);
+
+        allow delete: if isVerified() && isValidId(userId) && isValidId(draftId) && isOwner(userId);
+      }
+    }
+  }
+}
